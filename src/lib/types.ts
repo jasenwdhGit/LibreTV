@@ -1,3 +1,11 @@
+/**
+ * 内容过滤模式（偏好设置「成人内容过滤」三态下拉）：
+ * - all   ：不过滤，显示全部内容
+ * - block ：筛查成人内容，排除成人源与成人分类结果（≈ 旧版 yellowFilter=true）
+ * - only  ：只显示成人内容，仅保留成人源 / 成人分类结果
+ */
+export type ContentFilterMode = 'all' | 'block' | 'only';
+
 // 采集站（Apple CMS 资源站）描述
 export interface SourceConfig {
   /** 唯一标识，如 "custom_0"；内置源直接用短名 */

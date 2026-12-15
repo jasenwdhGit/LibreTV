@@ -1,25 +1,34 @@
 import { NextResponse } from 'next/server';
 import { guardRequest } from '@/lib/api-guard';
-import { cmsRequestHeaders, filterAdultResults, filterRelevantResults, normalizeTitle, parseSearchList } from '@/lib/cms-parser';
+import { cmsRequestHeaders, filterAdultOnlyResults, filterAdultResults, filterRelevantResults, normalizeTitle, parseSearchList } from '@/lib/cms-parser';
 import { fetchUpstream, getCache, setCache } from '@/lib/fetch-utils';
 import { checkUpstreamAllowed } from '@/lib/ssrf';
-import type { SearchResponse, SearchStreamEvent, SourceConfig, SourceSearchOutcome } from '@/lib/types';
+import type { ContentFilterMode, SearchResponse, SearchStreamEvent, SourceConfig, SourceSearchOutcome } from '@/lib/types';
 
 export const runtime = 'nodejs';
 
 interface SearchBody {
   wd: string;
   sources: SourceConfig[];
+  /** 三态内容过滤；旧客户端可能只传 filterAdult，服务端做兼容映射 */
+  contentFilter?: ContentFilterMode;
   filterAdult?: boolean;
 }
 
 /** 搜索结果短缓存：同一关键词 + 同一组源在 TTL 内直接返回（播放页返回搜索页等场景） */
 const SEARCH_CACHE_TTL = 60 * 1000;
 
-/** 缓存键：wd + 成人过滤 + 排序后的源地址集合（直接用完整字符串，避免哈希碰撞串缓存） */
-function searchCacheKey(wd: string, sources: SourceConfig[], filterAdult: boolean): string {
+/** 缓存键：wd + 过滤模式 + 排序后的源地址集合（直接用完整字符串，避免哈希碰撞串缓存） */
+function searchCacheKey(wd: string, sources: SourceConfig[], contentFilter: ContentFilterMode): string {
   const urls = sources.map((s) => s.url.replace(/\/+$/, '')).sort().join('|');
-  return `search:${wd}\n${filterAdult ? 1 : 0}\n${urls}`;
+  return `search:${wd}\n${contentFilter}\n${urls}`;
+}
+
+/** 按过滤模式统一施加结果过滤，流式与非流式、逐源与最终聚合共用同一规则 */
+function applyContentFilter<T extends { typeName?: string; isAdult?: boolean }>(items: T[], mode: ContentFilterMode): T[] {
+  if (mode === 'only') return filterAdultOnlyResults(items);
+  if (mode === 'block') return filterAdultResults(items, true);
+  return items;
 }
 
 /**
@@ -151,7 +160,7 @@ async function searchSource(source: SourceConfig, wd: string): Promise<SourceSea
 }
 
 /** 合并 + 去重 + 过滤 + 排序，stream 与非 stream 两种模式共用 */
-function aggregateOutcomes(outcomes: SourceSearchOutcome[], wd: string, filterAdult: boolean): SearchResponse {
+function aggregateOutcomes(outcomes: SourceSearchOutcome[], wd: string, contentFilter: ContentFilterMode): SearchResponse {
   const seen = new Set<string>();
   let list = outcomes.flatMap((o) => o.list).filter((item) => {
     const key = `${item.sourceKey}_${item.vodId}`;
@@ -160,7 +169,7 @@ function aggregateOutcomes(outcomes: SourceSearchOutcome[], wd: string, filterAd
     return true;
   });
 
-  list = filterAdultResults(list, filterAdult);
+  list = applyContentFilter(list, contentFilter);
   // 部分源站做分词/OR 模糊搜索（搜「摔跤吧！爸爸」返回一堆「爸爸XXX」），按关键词过滤
   list = filterRelevantResults(list, wd);
 
@@ -207,9 +216,15 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: '请至少选择一个点播源' }, { status: 400 });
   }
   const sources = body.sources.slice(0, 50);
-  const filterAdult = body.filterAdult !== false;
+  // 优先用三态字段；老客户端只传 filterAdult 时映射为 block(all=false) / all(all=true)，默认 block
+  const contentFilter: ContentFilterMode =
+    body.contentFilter === 'all' || body.contentFilter === 'block' || body.contentFilter === 'only'
+      ? body.contentFilter
+      : body.filterAdult === false
+        ? 'all'
+        : 'block';
 
-  const cacheKey = searchCacheKey(wd, sources, filterAdult);
+  const cacheKey = searchCacheKey(wd, sources, contentFilter);
   const cached = getCache<SearchResponse>(cacheKey);
   if (cached) {
     // 流式模式下缓存命中也要走 done 事件，客户端解析逻辑保持单一
@@ -225,7 +240,7 @@ export async function POST(req: Request) {
   const isStream = new URL(req.url).searchParams.get('stream') === '1';
   if (!isStream) {
     const outcomes = await Promise.all(sources.map((source) => searchSource(source, wd)));
-    const payload = aggregateOutcomes(outcomes, wd, filterAdult);
+    const payload = aggregateOutcomes(outcomes, wd, contentFilter);
     setCache(cacheKey, payload, SEARCH_CACHE_TTL);
     return NextResponse.json(payload);
   }
@@ -250,12 +265,12 @@ export async function POST(req: Request) {
           const outcome = await searchSource(source, wd);
           outcomes[i] = outcome;
           // 中间结果与最终结果共用去重和过滤规则，避免无关/成人条目短暂出现在页面上。
-          const { list } = aggregateOutcomes([outcome], wd, filterAdult);
+          const { list } = aggregateOutcomes([outcome], wd, contentFilter);
           send({ type: 'source', ...outcome, list });
         })
       );
 
-      const payload = aggregateOutcomes(outcomes, wd, filterAdult);
+      const payload = aggregateOutcomes(outcomes, wd, contentFilter);
       setCache(cacheKey, payload, SEARCH_CACHE_TTL);
       send({ type: 'done', list: payload.list, failures: payload.failures });
       closed = true;

@@ -175,6 +175,15 @@ export function filterAdultResults<T extends { typeName?: string }>(items: T[], 
 }
 
 /**
+ * 「只显示成人内容」模式：仅保留成人条目。
+ * 判定兼顾两处来源：源本身标记为成人（isAdult，见 parseSearchList），
+ * 或分类名命中成人关键词（isAdultContent）——避免只按源标记时漏掉普通源里的成人分类。
+ */
+export function filterAdultOnlyResults<T extends { typeName?: string; isAdult?: boolean }>(items: T[]): T[] {
+  return items.filter((item) => item.isAdult === true || isAdultContent(item.typeName));
+}
+
+/**
  * 归一化标题/关键词：去空白、标点与符号，转小写。
  * 用于跨标点差异匹配（源站存「摔跤吧!爸爸」而用户搜「摔跤吧！爸爸」）。
  */

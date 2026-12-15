@@ -70,7 +70,7 @@ beforeEach(() => {
     liveEnvKeysSeen: [],
     liveSubscriptions: [],
     liveSelectedUrls: [],
-    yellowFilter: false,
+    contentFilter: 'all',
   });
 });
 

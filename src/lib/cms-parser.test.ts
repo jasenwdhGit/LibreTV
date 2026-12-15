@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   extractEpisodesFromPlayUrl,
   extractM3u8FromText,
+  filterAdultOnlyResults,
   filterAdultResults,
   filterRelevantResults,
   isAdultContent,
@@ -191,6 +192,19 @@ describe('成人内容过滤', () => {
     const items = [{ typeName: '伦理片' }, { typeName: '剧情片' }];
     expect(filterAdultResults(items, true)).toEqual([{ typeName: '剧情片' }]);
     expect(filterAdultResults(items, false)).toHaveLength(2);
+  });
+
+  it('filterAdultOnlyResults 只保留成人源或成人分类', () => {
+    const items = [
+      { typeName: '伦理片' },
+      { typeName: '剧情片' },
+      { typeName: '剧情片', isAdult: true },
+      { typeName: '科幻片', isAdult: false },
+    ];
+    expect(filterAdultOnlyResults(items)).toEqual([
+      { typeName: '伦理片' },
+      { typeName: '剧情片', isAdult: true },
+    ]);
   });
 });
 

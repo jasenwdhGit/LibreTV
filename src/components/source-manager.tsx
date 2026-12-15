@@ -21,7 +21,7 @@ import { loadCacheSettings, saveCacheSettings, getCacheSummary, clearVideoCache,
 import { EmptyState, Spinner } from './states';
 import { useSourceProbe } from './use-source-probe';
 import { allLiveSources, isInDisabledSubscription, isSourceDisabled, keyBelongsToSubscription, resolveSource, subKeyPrefix, useAppStore } from '@/lib/store';
-import type { SourceConfig } from '@/lib/types';
+import type { ContentFilterMode, SourceConfig } from '@/lib/types';
 import { useToast } from './toast';
 import { formatRelativeTime, hostnameOf, validateSourceUrl, cn } from '@/lib/utils';
 import { exportConfig, importConfig } from '@/lib/db';
@@ -262,11 +262,14 @@ function VodSourcesPanel() {
       store.setSelectedKeys(store.selectedKeys.filter((k) => !visibleKeys.includes(k)));
       return;
     }
-    // 成人过滤开启时成人源不可勾选，与行内复选框保持一致
-    const eligible = filtered.filter((s) => !(s.isAdult && store.yellowFilter)).map((s) => s.key);
+    // 与行内复选框的勾选规则保持一致：block 跳过成人源，only 只勾成人源，all 全勾
+    const mode = store.contentFilter;
+    const eligible = filtered
+      .filter((s) => (mode === 'block' ? !s.isAdult : mode === 'only' ? !!s.isAdult : true))
+      .map((s) => s.key);
     const skipped = filtered.length - eligible.length;
     store.setSelectedKeys([...new Set([...store.selectedKeys, ...eligible])]);
-    if (skipped > 0) toast(`已启用 ${eligible.length} 个；${skipped} 个成人源因过滤开启被跳过`, 'info');
+    if (skipped > 0) toast(`已启用 ${eligible.length} 个；${skipped} 个源因当前过滤模式被跳过`, 'info');
   };
 
   const runAll = async () => {
@@ -444,10 +447,10 @@ function VodSourceRow({
   onTest: () => void;
 }) {
   const selected = useAppStore((s) => s.selectedKeys.includes(api.key));
-  const yellowFilter = useAppStore((s) => s.yellowFilter);
+  const contentFilter = useAppStore((s) => s.contentFilter);
   const toast = useToast().toast;
   const fromSubscription = api.key.startsWith('sub_');
-  const adultBlocked = !!api.isAdult && yellowFilter;
+  const adultBlocked = !!api.isAdult && contentFilter === 'block';
 
   const remove = () => {
     const snapshot = useAppStore.getState().removeCustomApi(api.key);
@@ -487,7 +490,7 @@ function VodSourceRow({
           checked={selected}
           onChange={() => useAppStore.getState().toggleSourceSelected(api.key)}
           disabled={adultBlocked}
-          title={adultBlocked ? '成人内容过滤开启中，需先关闭过滤才能启用此源' : undefined}
+          title={adultBlocked ? '当前为「筛查成人内容」模式，需切换过滤模式才能启用此源' : undefined}
           aria-label={`选择 ${api.name}`}
         />
         <div className="flex-1 min-w-0">
@@ -754,11 +757,22 @@ function HomePanel() {
     <section>
       <SectionTitle title="首页与内容过滤" />
       <div className="space-y-3">
-        <ToggleRow
+        <SelectRow
           label="成人内容过滤"
-          description="过滤“伦理片”等分类的结果"
-          checked={store.yellowFilter}
-          onChange={(v) => store.updateSettings({ yellowFilter: v })}
+          description={
+            store.contentFilter === 'all'
+              ? '显示全部内容，不做任何过滤'
+              : store.contentFilter === 'only'
+                ? '仅显示成人源与成人分类的结果'
+                : '过滤成人源与“伦理片”等分类结果'
+          }
+          value={store.contentFilter}
+          onChange={(v) => store.updateSettings({ contentFilter: v as ContentFilterMode })}
+          options={[
+            { value: 'all', label: '不过滤', hint: '显示全部内容' },
+            { value: 'block', label: '筛查成人内容', hint: '排除成人源与成人分类' },
+            { value: 'only', label: '只有成人内容', hint: '仅保留成人源与成人分类' },
+          ]}
         />
         <ToggleRow
           label="首页推荐"

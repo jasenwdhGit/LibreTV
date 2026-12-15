@@ -42,7 +42,7 @@ function HomeContent() {
   const customAPIs = useAppStore((s) => s.customAPIs);
   const envSources = useAppStore((s) => s.envSources);
   const selectedKeys = useAppStore((s) => s.selectedKeys);
-  const yellowFilter = useAppStore((s) => s.yellowFilter);
+  const contentFilter = useAppStore((s) => s.contentFilter);
   const sourceHealth = useAppStore((s) => s.sourceHealth);
   const subscriptions = useAppStore((s) => s.subscriptions);
   const [input, setInput] = useState(urlQuery);
@@ -99,7 +99,7 @@ function HomeContent() {
   );
 
   const searchQuery = useQuery({
-    queryKey: ['search', urlQuery, querySourceSignature, yellowFilter],
+    queryKey: ['search', urlQuery, querySourceSignature, contentFilter],
     // 与 runSearch 的截断规则保持一致：顶栏搜索 / 手动构造长链接不会绕过上限
     queryFn: ({ signal }) => {
       setStreamedOutcomes([]);
@@ -109,7 +109,7 @@ function HomeContent() {
         (s) => !isSourceDisabled({ sourceHealth: useAppStore.getState().sourceHealth }, s.key)
       );
       if (sources.length === 0) return { list: [], failures: [] };
-      return api.search(urlQuery.slice(0, 100), sources, yellowFilter, {
+      return api.search(urlQuery.slice(0, 100), sources, contentFilter, {
         signal,
         // 逐源结算即更新：结果边搜边渲染，同时滚动健康度
         onSource: (outcome) => {

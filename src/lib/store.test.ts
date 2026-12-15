@@ -24,7 +24,7 @@ beforeEach(() => {
     liveSelectedUrls: [],
     liveFavorites: [],
     liveRecent: [],
-    yellowFilter: false,
+    contentFilter: 'all',
     skipMarks: {},
   });
 });

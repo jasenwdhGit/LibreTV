@@ -2,7 +2,7 @@
 
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
-import type { QualityEntry, SourceConfig, LiveSourceConfig, SourceSearchOutcome } from './types';
+import type { ContentFilterMode, QualityEntry, SourceConfig, LiveSourceConfig, SourceSearchOutcome } from './types';
 import { normalizeDoubanCategories, type DoubanCategory } from './douban-categories';
 import { migrateSkipMarks, type SkipMark, type SkipSegment } from './skip-marks';
 import { isQualityEntryFresh, mergeQualityEntries, qualityKey } from './quality';
@@ -17,7 +17,8 @@ import { PERSIST_KEY, createThrottledStorage, subscribePersistChanges } from './
 export interface AppSettings {
   customAPIs: SourceConfig[];
   selectedKeys: string[];
-  yellowFilter: boolean;
+  /** 内容过滤模式：all=不过滤 / block=筛查成人 / only=只显示成人 */
+  contentFilter: ContentFilterMode;
   adFilter: boolean;
   doubanEnabled: boolean;
   /** 首页推荐数据源：豆瓣热门 / Bangumi 每日放送（免 key）/ 影视热榜（60s API） */
@@ -349,7 +350,8 @@ export const useAppStore = create<AppState>()(
       qualityMap: {},
       envSubsSeen: [],
       selectedKeys: [],
-      yellowFilter: true,
+      // 默认筛查成人内容，等价于旧版 yellowFilter=true（老用户经 migrate 保留各自选择）
+      contentFilter: 'block',
       adFilter: true,
       doubanEnabled: true,
       recommendSource: 'hot-list',
@@ -373,8 +375,8 @@ export const useAppStore = create<AppState>()(
       addCustomApi: (api) => {
         const list = get().customAPIs;
         const entry: SourceConfig = { ...api, key: api.key || nextCustomKey(list) };
-        // 成人内容过滤开启时，成人源默认不勾选（用户可在关闭过滤后手动勾选）
-        const selectable = !(entry.isAdult && get().yellowFilter);
+        // 筛查成人模式（block）下，成人源默认不勾选；only 模式反而要勾选成人源
+        const selectable = get().contentFilter !== 'block' || !entry.isAdult;
         set({
           customAPIs: [...list, entry],
           selectedKeys: selectable ? [...get().selectedKeys, entry.key] : get().selectedKeys,
@@ -382,8 +384,8 @@ export const useAppStore = create<AppState>()(
       },
 
       updateCustomApi: (key, patch) => {
-        // 源被标记为成人内容且过滤开启时，同步取消勾选
-        const drop = patch.isAdult === true && get().yellowFilter;
+        // 源被标记为成人内容且处于筛查模式时，同步取消勾选
+        const drop = patch.isAdult === true && get().contentFilter === 'block';
         set({
           customAPIs: get().customAPIs.map((a) => (a.key === key ? { ...a, ...patch } : a)),
           selectedKeys: drop ? get().selectedKeys.filter((k) => k !== key) : get().selectedKeys,
@@ -417,9 +419,9 @@ export const useAppStore = create<AppState>()(
           set({ selectedKeys: cur.filter((k) => k !== key) });
           return;
         }
-        // 成人内容过滤开启时不允许勾选成人源
+        // 筛查成人模式（block）下不允许勾选成人源
         const src = [...get().customAPIs, ...get().envSources].find((a) => a.key === key);
-        if (src?.isAdult && get().yellowFilter) return;
+        if (src?.isAdult && get().contentFilter === 'block') return;
         set({ selectedKeys: [...cur, key] });
       },
 
@@ -429,10 +431,11 @@ export const useAppStore = create<AppState>()(
         // 预置源首次出现时自动勾选（开箱即搜）；用户此后取消勾选不会被反复勾回
         const seen = new Set(get().envKeysSeen);
         const freshKeys = list.map((s) => s.key).filter((k) => !seen.has(k));
-        // 成人内容过滤开启时，成人预置源不自动勾选
+        // 筛查成人模式下成人预置源不自动勾选；only 模式成人源应自动勾选
         const toSelect = freshKeys.filter((k) => {
           const src = list.find((s) => s.key === k);
-          return !src?.isAdult || !get().yellowFilter;
+          if (!src?.isAdult) return get().contentFilter !== 'only';
+          return get().contentFilter !== 'block';
         });
         set({
           envSources: list,
@@ -539,11 +542,16 @@ export const useAppStore = create<AppState>()(
           ...s,
           key: `${prefix}_${i}`,
         }));
-        // 新源自动勾选（成人过滤开启时跳过成人源），已有源维持原勾选状态
+        // 新源自动勾选规则随过滤模式变化：block 跳过成人源，only 只勾成人源，all 全勾；
+        // 已有源维持原勾选状态
         const toSelect = incoming
           .filter((s) => {
             const u = s.url.replace(/\/+$/, '');
-            return prevUrlSet.has(u) ? prevSelectedUrls.has(u) : !s.isAdult || !get().yellowFilter;
+            if (prevUrlSet.has(u)) return prevSelectedUrls.has(u);
+            const mode = get().contentFilter;
+            if (mode === 'block') return !s.isAdult;
+            if (mode === 'only') return !!s.isAdult;
+            return true;
           })
           .map((s) => s.key);
         set({
@@ -843,18 +851,25 @@ export const useAppStore = create<AppState>()(
         // DEFAULT_RECOMMEND_SOURCE / DEFAULT_IMAGE_MODE 默认值不再覆盖该用户的选择
         const touched = 'recommendSource' in patch;
         const imageTouched = 'imageProxyMode' in patch;
-        // 打开成人内容过滤时，同步取消勾选所有成人源，避免两者并存
-        if (patch.yellowFilter === true) {
-          const adultKeys = new Set(
-            [...get().customAPIs, ...get().envSources]
-              .filter((s) => s.isAdult)
-              .map((s) => s.key)
-          );
+        // 过滤模式切换时同步勾选集合，避免所选源与模式语义冲突：
+        // - block：取消勾选所有成人源（旧版行为）
+        // - only ：取消勾选非成人源，勾选全部成人源
+        // - all  ：保留用户当前勾选
+        if (patch.contentFilter !== undefined && patch.contentFilter !== get().contentFilter) {
+          const allSources = [...get().customAPIs, ...get().envSources];
+          const adultKeys = new Set(allSources.filter((s) => s.isAdult).map((s) => s.key));
+          const current = get().selectedKeys;
+          let nextKeys = current;
+          if (patch.contentFilter === 'block') {
+            nextKeys = current.filter((k) => !adultKeys.has(k));
+          } else if (patch.contentFilter === 'only') {
+            nextKeys = [...new Set([...current.filter((k) => adultKeys.has(k)), ...adultKeys])];
+          }
           set({
             ...patch,
             ...(touched ? { recommendSourceTouched: true } : null),
             ...(imageTouched ? { imageProxyModeTouched: true } : null),
-            selectedKeys: get().selectedKeys.filter((k) => !adultKeys.has(k)),
+            selectedKeys: nextKeys,
           });
           return;
         }
@@ -878,13 +893,26 @@ export const useAppStore = create<AppState>()(
       // v7：片尾结束也并入同一开关（不再单独提供 autoSkipOutro）。
       // v8：订阅新增 refreshDays / failStreak——两者都缺省即「纯手动 + 无失败记录」，
       //     与旧行为完全一致，因此无需改写存量数据，仅借版本号让 migrate 跑一遍。
-      // v9：首页推荐新增自定义栏目列表；老快照补空数组，继续使用内置分类。
+      // v10：成人内容过滤从布尔 yellowFilter 升级为三态 contentFilter。
       // 此前未声明 version 的存量数据会被视为 v0 并走 migrate 补齐。
-      version: 9,
+      version: 10,
       migrate: (persisted, version) => {
         const state = { ...((persisted ?? {}) as Partial<AppState>) };
         if (!Array.isArray(state.liveRecent)) state.liveRecent = [];
         if (!Array.isArray(state.liveSubscriptions)) state.liveSubscriptions = [];
+
+        // v10：yellowFilter(true=过滤) → contentFilter(block=筛查成人 / all=不过滤)。
+        // 老快照没有 contentFilter 时按旧的 yellowFilter 映射，默认 true → block。
+        if (version < 10) {
+          const legacy = state as Partial<AppState> & { yellowFilter?: boolean };
+          if (typeof legacy.yellowFilter === 'boolean') {
+            state.contentFilter = legacy.yellowFilter ? 'block' : 'all';
+          }
+          if (state.contentFilter !== 'all' && state.contentFilter !== 'block' && state.contentFilter !== 'only') {
+            state.contentFilter = 'block';
+          }
+          delete (state as Record<string, unknown>).yellowFilter;
+        }
 
         // v3 的片头/片尾双标记 → v4 的 segments（纯函数，脏数据在内部丢弃）
         state.skipMarks = migrateSkipMarks(
@@ -955,7 +983,7 @@ export const useAppStore = create<AppState>()(
         sourceHealth: s.sourceHealth,
         qualityMap: s.qualityMap,
         envSubsSeen: s.envSubsSeen,
-        yellowFilter: s.yellowFilter,
+        contentFilter: s.contentFilter,
         adFilter: s.adFilter,
         doubanEnabled: s.doubanEnabled,
         recommendSource: s.recommendSource,
