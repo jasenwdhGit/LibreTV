@@ -1,26 +1,26 @@
 # LibreTV
 
-LibreTV Next.js 迁移版：免费在线视频聚合搜索与观看平台。基于 Next.js 15（App Router）+ TypeScript + Tailwind CSS，播放内核为 ArtPlayer + hls.js，支持亮暗双主题。
-
-> 🏠 **官网**：[LibreTV 官网](https://libretv.is-an.org/)
+> ## 📝 本 Fork 修改日志
 >
-> 🌐 **演示站**：[tv.bagiinlink.eu.org](https://tv.bagiinlink.eu.org)（访问密码：`libretv`）
->
-> 📖 **完整文档**：[文档首页](https://libretv.is-an.org/wiki/) · [架构](https://libretv.is-an.org/wiki/Architecture.html) · [部署](https://libretv.is-an.org/wiki/Deployment.html) · [配置](https://libretv.is-an.org/wiki/Configuration.html) · [数据源](https://libretv.is-an.org/wiki/Data-Sources.html) · [直播 / IPTV](https://libretv.is-an.org/wiki/Live-IPTV.html) · [首页推荐](https://libretv.is-an.org/wiki/Recommendations.html) · [播放器](https://libretv.is-an.org/wiki/Player.html) · [代理与安全](https://libretv.is-an.org/wiki/Proxy-Security.html) · [FAQ](https://libretv.is-an.org/wiki/FAQ.html)
->
+> 本 fork（[jasenwdhGit/LibreTV](https://github.com/jasenwdhGit/LibreTV)）基于上游 LibreSpark/LibreTV，以下为相对上游的改动记录（倒序）。下方原 README 正文保持不变。
 
-<p align="center">
- <a href="https://trendshift.io/repositories/26551?utm_source=repository-badge&amp;utm_medium=badge&amp;utm_campaign=badge-repository-26551" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/repositories/26551" alt="LibreSpark%2FLibreTV | Trendshift" width="250" height="55"/></a> <a href="https://trendshift.io/repositories/26551?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-26551" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/26551/weekly?language=JavaScript" alt="LibreSpark%2FLibreTV | Trendshift" width="250" height="55"/></a>
-</p>
+### 2026-12-15
 
-## 本 Fork 的服务器预设（jasenwdhGit）
+**1. 新增 PyQt5 服务控制面板**（本地运行工具，不依赖上游功能）
+- `libretv_gui.py` + `启动控制面板.bat` + `启动控制面板.pyw`：一键启动/关闭 LibreTV 服务、状态灯、实时日志、就绪后自动打开浏览器。
+- 依赖 `PyQt5`（`python -m pip install PyQt5`）。双击 `启动控制面板.pyw` 无黑框启动；首次运行请在界面填写访问密码，保存到本地 `libretv_gui_config.json`（含密码，已加入 `.gitignore`，不会入库）。
+- 注意：脚本里的 Node/npm 路径为本机环境硬编码（`C:\Users\jasen\.workbuddy\...`），换机器需按实际路径修改。
 
-本 Fork 通过 `.env.local` 注入服务端预设，部署后无需在浏览器里逐个添加，首次访问即自动同步订阅与采集源。配置模板如下（**`PASSWORD` 请换成你自己的值，不要把真实密码提交到仓库**）：
+**2. 成人内容过滤升级为三态下拉**
+- 偏好设置中原有的「成人内容过滤」开关改为三态下拉：「筛查成人内容」（默认，屏蔽成人源与成人分类）/「不过滤」（全部显示）/「只有成人内容」（仅保留成人源与成人分类，勾选集合自动切到全成人源）。
+- 状态字段 `yellowFilter` → `contentFilter`（`all`/`block`/`only`），持久化版本 9→10，旧配置自动迁移（`true`→筛查、`false`→不过滤）。服务端 `/api/search` 兼容旧 `filterAdult` 参数。
+- 改动文件：`src/lib/{types,store,cms-parser,client-api}.ts`、`src/app/api/search/route.ts`、`src/app/page.tsx`、`src/components/{source-manager,switch-source}.tsx` 及相关单测。
+
+**3. 服务端预设源（写入 `.env.local`，不入库）**
+- 通过 `DEFAULT_SUBSCRIPTIONS` 预置 5 个订阅（首次访问自动同步，换浏览器/清缓存不丢）：
 
 ```bash
 PASSWORD=<你的访问密码>
-
-# 预置订阅：首次访问自动导入点播源 + 直播源，用户删除后不再自动加回
 DEFAULT_SUBSCRIPTIONS='[
   {"url":"https://gitee.com/lctu207/libretv-sources/raw/master/integrated_sources.json","name":"LibreTV 整合订阅源"},
   {"url":"https://cdn.jsdelivr.net/gh/ljfbin2/tv-sources@main/sources.json","name":"龙哥的影视源"},
@@ -28,8 +28,11 @@ DEFAULT_SUBSCRIPTIONS='[
   {"url":"https://gist.githubusercontent.com/yifanwang-yet/dbb7af044d90b5f51c1f32d0e0a200f6/raw/19ac35fdcdb59a2e6e421271f900bd6d9e9d62be/libretv-sources.json","name":"yifan 精选源列表"},
   {"url":"https://gist.githubusercontent.com/jason84179968/d0ee2a791dc34eb8afa57d05f488552d/raw/14824bc5c199857ceb5ae5ed07c59dafc1f37bbd/libretv-sources-2026-11-21.json","name":"成人源合集(2026-11-21)"}
 ]'
+```
 
-# 预置采集站（18+）：全部标记 isAdult:true
+- 通过 `DEFAULT_SOURCES` 预置 23 个采集站（全部 `isAdult:true`，已用 `?ac=list` 实测筛选，返回 `code=1` 且有数据）：
+
+```bash
 DEFAULT_SOURCES='[
   {"name":"jkun资源","url":"https://jkunzyapi.com/api.php/provide/vod","isAdult":true},
   {"name":"155资源","url":"https://155api.com/api.php/provide/vod","isAdult":true},
@@ -57,17 +60,22 @@ DEFAULT_SOURCES='[
 ]'
 ```
 
-> 预置源来自社区公开分享，已用 `?ac=list` 实测筛选（返回 `code=1` 且有数据）。第三方域名随时可能失效，可在「设置 → 源管理 → 点播源 → 批量测活」筛掉失效源；内容合法性由对应数据源负责。
+- 预置源来自社区公开分享，第三方域名随时可能失效，可在「设置 → 源管理 → 点播源 → 批量测活」筛掉失效源；内容合法性由对应数据源负责。成人源需在偏好设置把内容过滤切到「不过滤」或「只有成人内容」才会显示/参与搜索。
 
-预置的 23 个采集站全部标记 `isAdult:true`，默认被内容过滤挡住。本 Fork 把「成人内容过滤」开关改成了**三态下拉**（见「偏好设置」）：
+---
 
-| 选项 | 行为 |
-| --- | --- |
-| **筛查成人内容**（默认） | 屏蔽成人源与成人分类结果，不勾选成人源 |
-| **不过滤** | 显示全部内容，成人源正常可选 |
-| **只有成人内容** | 仅保留成人源与成人分类结果，勾选集合自动切到全成人源 |
+LibreTV Next.js 迁移版：免费在线视频聚合搜索与观看平台。基于 Next.js 15（App Router）+ TypeScript + Tailwind CSS，播放内核为 ArtPlayer + hls.js，支持亮暗双主题。
 
-> 旧配置中的 `yellowFilter` 会在首次打开时自动迁移到新字段（`true` → 筛查、`false` → 不过滤），选择不会丢失。
+> 🏠 **官网**：[LibreTV 官网](https://libretv.is-an.org/)
+>
+> 🌐 **演示站**：[tv.bagiinlink.eu.org](https://tv.bagiinlink.eu.org)（访问密码：`libretv`）
+>
+> 📖 **完整文档**：[文档首页](https://libretv.is-an.org/wiki/) · [架构](https://libretv.is-an.org/wiki/Architecture.html) · [部署](https://libretv.is-an.org/wiki/Deployment.html) · [配置](https://libretv.is-an.org/wiki/Configuration.html) · [数据源](https://libretv.is-an.org/wiki/Data-Sources.html) · [直播 / IPTV](https://libretv.is-an.org/wiki/Live-IPTV.html) · [首页推荐](https://libretv.is-an.org/wiki/Recommendations.html) · [播放器](https://libretv.is-an.org/wiki/Player.html) · [代理与安全](https://libretv.is-an.org/wiki/Proxy-Security.html) · [FAQ](https://libretv.is-an.org/wiki/FAQ.html)
+>
+
+<p align="center">
+ <a href="https://trendshift.io/repositories/26551?utm_source=repository-badge&amp;utm_medium=badge&amp;utm_campaign=badge-repository-26551" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/repositories/26551" alt="LibreSpark%2FLibreTV | Trendshift" width="250" height="55"/></a> <a href="https://trendshift.io/repositories/26551?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-26551" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/26551/weekly?language=JavaScript" alt="LibreSpark%2FLibreTV | Trendshift" width="250" height="55"/></a>
+</p>
 
 ## 核心特性
 
@@ -238,7 +246,7 @@ PASSWORD=your-password npm start   # 监听 8080
 | `sources[].name` | 项 | string | 否 | 源显示名；缺省时使用 URL 主机名 |
 | `sources[].url` | 项 | string | **是** | Apple CMS 采集接口地址（公网 http/https），结尾 `/` 自动去除 |
 | `sources[].detail` | 项 | string | 否 | 详情页根地址，用于列表接口拿不到播放地址、需要爬详情页提取 m3u8 的源 |
-| `sources[].isAdult` | 项 | boolean | 否 | 成人内容标记，默认 `false`。标记为 `true` 的源名称旁显示 **(18+)** 徽章；偏好设置中的「内容过滤」默认为「筛查成人内容」，此时该源不可勾选、不参与搜索；切到「不过滤」或「只有成人内容」后可正常启用 |
+| `sources[].isAdult` | 项 | boolean | 否 | 成人内容标记，默认 `false`。标记为 `true` 的源名称旁显示 **(18+)** 徽章；设置中的「成人内容过滤」开启（默认开启）时该源不可勾选、不参与搜索，需先关闭过滤才能启用 |
 | `liveSources` | 顶层 | array | 否 | **直播源**数组（M3U 播放列表），最多 50 个，超出部分截断 |
 | `liveSources[].name` | 项 | string | 否 | 源显示名；缺省时使用 URL 主机名 |
 | `liveSources[].url` | 项 | string | **是** | M3U 播放列表地址（http/https） |

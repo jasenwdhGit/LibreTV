@@ -12,3 +12,8 @@ vitest-results.json
 .zcode/
 .codebuddy/
 generated-images/
+
+# PyQt5 控制面板：本地配置含访问密码，缓存无需入库
+libretv_gui_config.json
+__pycache__/
+*.pyc
