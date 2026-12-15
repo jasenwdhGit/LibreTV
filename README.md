@@ -13,6 +13,62 @@ LibreTV Next.js 迁移版：免费在线视频聚合搜索与观看平台。基�
  <a href="https://trendshift.io/repositories/26551?utm_source=repository-badge&amp;utm_medium=badge&amp;utm_campaign=badge-repository-26551" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/repositories/26551" alt="LibreSpark%2FLibreTV | Trendshift" width="250" height="55"/></a> <a href="https://trendshift.io/repositories/26551?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-26551" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/26551/weekly?language=JavaScript" alt="LibreSpark%2FLibreTV | Trendshift" width="250" height="55"/></a>
 </p>
 
+## 本 Fork 的服务器预设（jasenwdhGit）
+
+本 Fork 通过 `.env.local` 注入服务端预设，部署后无需在浏览器里逐个添加，首次访问即自动同步订阅与采集源。配置模板如下（**`PASSWORD` 请换成你自己的值，不要把真实密码提交到仓库**）：
+
+```bash
+PASSWORD=<你的访问密码>
+
+# 预置订阅：首次访问自动导入点播源 + 直播源，用户删除后不再自动加回
+DEFAULT_SUBSCRIPTIONS='[
+  {"url":"https://gitee.com/lctu207/libretv-sources/raw/master/integrated_sources.json","name":"LibreTV 整合订阅源"},
+  {"url":"https://cdn.jsdelivr.net/gh/ljfbin2/tv-sources@main/sources.json","name":"龙哥的影视源"},
+  {"url":"https://cdn.jsdelivr.net/gh/jwscankuLv/LibreTV-sources@main/sources.json","name":"LibreTV 稳定源集合"},
+  {"url":"https://gist.githubusercontent.com/yifanwang-yet/dbb7af044d90b5f51c1f32d0e0a200f6/raw/19ac35fdcdb59a2e6e421271f900bd6d9e9d62be/libretv-sources.json","name":"yifan 精选源列表"},
+  {"url":"https://gist.githubusercontent.com/jason84179968/d0ee2a791dc34eb8afa57d05f488552d/raw/14824bc5c199857ceb5ae5ed07c59dafc1f37bbd/libretv-sources-2026-11-21.json","name":"成人源合集(2026-11-21)"}
+]'
+
+# 预置采集站（18+）：全部标记 isAdult:true
+DEFAULT_SOURCES='[
+  {"name":"jkun资源","url":"https://jkunzyapi.com/api.php/provide/vod","isAdult":true},
+  {"name":"155资源","url":"https://155api.com/api.php/provide/vod","isAdult":true},
+  {"name":"91麻豆","url":"https://91md.me/api.php/provide/vod","isAdult":true},
+  {"name":"souav资源","url":"https://api.souavzy.vip/api.php/provide/vod","isAdult":true},
+  {"name":"乐播资源","url":"https://lbapi9.com/api.php/provide/vod","isAdult":true},
+  {"name":"奥斯卡资源","url":"https://aosikazy.com/api.php/provide/vod","isAdult":true},
+  {"name":"奶香香","url":"https://Naixxzy.com/api.php/provide/vod","isAdult":true},
+  {"name":"森林资源","url":"https://slapibf.com/api.php/provide/vod","isAdult":true},
+  {"name":"备用森林","url":"https://beiyong.slapibf.com/api.php/provide/vod","isAdult":true},
+  {"name":"玉兔资源","url":"https://apiyutu.com/api.php/provide/vod","isAdult":true},
+  {"name":"玉兔10","url":"https://yutuzy10.com/api.php/provide/vod","isAdult":true},
+  {"name":"番号资源","url":"http://fhapi9.com/api.php/provide/vod","isAdult":true},
+  {"name":"精品资源","url":"https://www.jingpinx.com/api.php/provide/vod","isAdult":true},
+  {"name":"鲨鱼资源","url":"https://shayuapi.com/api.php/provide/vod","isAdult":true},
+  {"name":"老色逼","url":"https://apilsbzy1.com/api.php/provide/vod","isAdult":true},
+  {"name":"小鸡资源","url":"https://api.xiaojizy.live/provide/vod","isAdult":true},
+  {"name":"黄色仓库xyz","url":"https://hsckzy.xyz/api.php/provide/vod","isAdult":true},
+  {"name":"黄色仓库vip","url":"https://hsckzy.vip/api.php/provide/vod","isAdult":true},
+  {"name":"大奶子","url":"https://apidanaizi.com/api.php/provide/vod","isAdult":true},
+  {"name":"豆豆资源","url":"https://api.douapi.cc/api.php/provide/vod","isAdult":true},
+  {"name":"黑料资源","url":"https://www.heiliaozyapi.com/api.php/provide/vod","isAdult":true},
+  {"name":"桃花资源","url":"https://thzy1.me/api.php/provide/vod","isAdult":true},
+  {"name":"辣椒资源","url":"https://apilj.com/api.php/provide/vod","isAdult":true}
+]'
+```
+
+> 预置源来自社区公开分享，已用 `?ac=list` 实测筛选（返回 `code=1` 且有数据）。第三方域名随时可能失效，可在「设置 → 源管理 → 点播源 → 批量测活」筛掉失效源；内容合法性由对应数据源负责。
+
+预置的 23 个采集站全部标记 `isAdult:true`，默认被内容过滤挡住。本 Fork 把「成人内容过滤」开关改成了**三态下拉**（见「偏好设置」）：
+
+| 选项 | 行为 |
+| --- | --- |
+| **筛查成人内容**（默认） | 屏蔽成人源与成人分类结果，不勾选成人源 |
+| **不过滤** | 显示全部内容，成人源正常可选 |
+| **只有成人内容** | 仅保留成人源与成人分类结果，勾选集合自动切到全成人源 |
+
+> 旧配置中的 `yellowFilter` 会在首次打开时自动迁移到新字段（`true` → 筛查、`false` → 不过滤），选择不会丢失。
+
 ## 核心特性
 
 - **聚合搜索**：多采集站服务端并行搜索
@@ -182,7 +238,7 @@ PASSWORD=your-password npm start   # 监听 8080
 | `sources[].name` | 项 | string | 否 | 源显示名；缺省时使用 URL 主机名 |
 | `sources[].url` | 项 | string | **是** | Apple CMS 采集接口地址（公网 http/https），结尾 `/` 自动去除 |
 | `sources[].detail` | 项 | string | 否 | 详情页根地址，用于列表接口拿不到播放地址、需要爬详情页提取 m3u8 的源 |
-| `sources[].isAdult` | 项 | boolean | 否 | 成人内容标记，默认 `false`。标记为 `true` 的源名称旁显示 **(18+)** 徽章；设置中的「成人内容过滤」开启（默认开启）时该源不可勾选、不参与搜索，需先关闭过滤才能启用 |
+| `sources[].isAdult` | 项 | boolean | 否 | 成人内容标记，默认 `false`。标记为 `true` 的源名称旁显示 **(18+)** 徽章；偏好设置中的「内容过滤」默认为「筛查成人内容」，此时该源不可勾选、不参与搜索；切到「不过滤」或「只有成人内容」后可正常启用 |
 | `liveSources` | 顶层 | array | 否 | **直播源**数组（M3U 播放列表），最多 50 个，超出部分截断 |
 | `liveSources[].name` | 项 | string | 否 | 源显示名；缺省时使用 URL 主机名 |
 | `liveSources[].url` | 项 | string | **是** | M3U 播放列表地址（http/https） |
